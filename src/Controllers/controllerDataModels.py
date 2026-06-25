@@ -1,0 +1,132 @@
+from src.Models.model import getModelAll
+import pysd
+import matplotlib
+matplotlib.use('Agg')
+import matplotlib.pyplot as plt
+import urllib3
+import os
+from decouple import config
+
+
+def controllerData():
+    carpeta_destino = os.path.join(os.path.dirname(__file__), '..', '..', 'static', 'vensim', 'forrester')
+    carpeta_destino = os.path.abspath(carpeta_destino)
+    nivel = {}
+    try:
+        response = getModelAll()
+    except Exception as e:
+        return [{ 'message': f'Error en consulta de base de datos: {str(e)}' }]
+
+    archivos_mdl = [
+        'frecuencia-de-mantenimiento-forrester.mdl',
+        'eficiencia-de-movilidad-forrester.mdl',
+        'satisfaccion_autoridades-forrester.mdl',
+        'satisfaccion-usuario-forrester.mdl',
+        'seguridad-vial-forrester.mdl'
+    ]
+
+    if isinstance(response, list) and response and 'message' in response[0]:
+        
+        return response
+
+    response_format = [{
+        "idModel": str(item[0]),
+        "nameModel": item[1],
+        "idArchivo": item[2],
+        "descripcionTabla": item[3],
+        "descripcionSimulacion": item[4],
+        "idSubmodel": str(item[5]),
+        "nameSubmodel": item[6],
+        "idVariable": str(item[7]),
+        "nameVariable": item[8],
+        "tituloVariable": item[9],
+        "tipoVariable": item[10],
+        "unidadVariable": item[11]
+    } for item in response]
+    
+    '''
+    print("[DEBUG] Diccionarios cargados desde la base de datos:")
+    for i, item in enumerate(response_format, start=1):
+        print(f"[DEBUG] Diccionario {i}: {item}")
+    '''
+
+    for r in response_format:
+        if 'message' in r and not isinstance(r['message'], str):
+            r['message'] = str(r['message'])
+
+    try:
+        if not os.path.isdir(carpeta_destino):
+            return [{'message': f'Carpeta destino no encontrada: {carpeta_destino}'}]
+        url_base = config('APP_URL_FORRESTER')
+        http = urllib3.PoolManager()
+        for nombre_archivo in archivos_mdl:
+            ruta_archivo = os.path.join(carpeta_destino, nombre_archivo)
+
+            # Verificar si el archivo ya está descargado
+            if not os.path.exists(ruta_archivo):
+                url_modelo = url_base + nombre_archivo
+                # print(f"[DEBUG] Descargando {url_modelo} → {ruta_archivo}")
+
+                try:
+                    resp = http.request('GET', url_modelo)
+                    with open(ruta_archivo, 'wb') as archivo:
+                        archivo.write(resp.data)
+                except Exception as e:
+                    return [{'message': f'Error descargando {nombre_archivo}: {str(e)}'}]
+            else:
+                # print(f"[DEBUG] Archivo ya existe: {ruta_archivo}, omitiendo descarga")
+                print ("")
+
+            # Leer modelo Vensim
+            try:
+                model = pysd.read_vensim(ruta_archivo)
+            except Exception as e:
+                return [{'message': f'Error leyendo el archivo {nombre_archivo}: {str(e)}'}]
+
+            # Ejecutar simulación
+            try:
+                stocks = model.run(
+                    return_timestamps=range(2025, 2037)  # para obtener los valores año por año
+                )
+
+            except Exception as e:
+                return [{'message': f'Error ejecutando simulación del archivo {nombre_archivo}: {str(e)}'}]
+        
+            for i in response_format:
+                try:
+                    if i['nameVariable'] not in stocks.columns:
+                        # print(f"[DEBUG] Nivel '{i['nameVariable']}' no está en {nombre_archivo}")
+                        continue
+
+                    stock_data = stocks[i['nameVariable']].head(12).to_dict()
+
+                    modelo = i['nameModel']
+                    submodelo = i['nameSubmodel']
+                    variable = i['nameVariable']
+
+                    if modelo not in nivel:
+                        nivel[modelo] = {
+                            'nombreArchivo': i['idArchivo'],
+                            'descripcionTabla': i['descripcionTabla'],
+                            'descripcionSimulacion': i['descripcionSimulacion']
+                        }
+                    
+                    if submodelo not in nivel[modelo]:
+                        nivel[modelo][submodelo] = {}
+
+                    nivel[modelo][submodelo][variable] = {
+                        'data': stock_data,
+                        'titulo': i['tituloVariable'],
+                        'tipo': i['tipoVariable'],
+                        'unidad': i['unidadVariable']
+                    }
+                except Exception as e:
+                    return [{'message': f"Error graficando variable {i['nameNivel']} desde archivo {nombre_archivo}: {str(e)}"}]
+
+
+        return nivel
+
+    except Exception as e:
+        return [{'message': f'Error general en controller: {str(e)}'}]
+
+    
