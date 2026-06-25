@@ -25,7 +25,7 @@ def getModelAll():
                 vf.tiempo
             FROM diagramaForrester df
             JOIN model m on df.idModel = m.idModel
-            JOIN Submodel sb on sb.idForrester = df.idForrester 
+            JOIN SubModel sb on sb.idForrester = df.idForrester 
             JOIN variableForrester vf on vf.idSubmodel = sb.idSubmodel
             ORDER BY sb.idSubmodel;
             """
