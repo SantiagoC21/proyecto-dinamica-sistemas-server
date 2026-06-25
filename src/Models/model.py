@@ -23,7 +23,7 @@ def getModelAll():
                 vf.tipo,
                 vf.unidad,
                 vf.tiempo
-            FROM diagramaforrester df
+            FROM diagramaForrester df
             JOIN model m on df.idModel = m.idModel
             JOIN submodel sb on sb.idForrester = df.idForrester 
             JOIN variableforrester vf on vf.idSubmodel = sb.idSubmodel
